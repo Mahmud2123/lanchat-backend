@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Env files (never commit secrets)
+.env
+!.env.example
+
+# SQLite database
+data/
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+
+# Uploads (runtime data)
+uploads/*
+!uploads/.gitkeep
+
+# Editor
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db

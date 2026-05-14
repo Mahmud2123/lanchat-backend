@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>LANCHAT — LAN Connection Tester</title>
+<style>
+  body { font-family: monospace; background: #111; color: #0f0; padding: 20px; }
+  input, button { background: #222; color: #0f0; border: 1px solid #0f0; padding: 6px 10px; margin: 4px; }
+  button { cursor: pointer; }
+  #log { height: 320px; overflow-y: auto; border: 1px solid #333; padding: 10px; margin-top: 10px; white-space: pre-wrap; }
+  .err { color: #f55; }
+  .ok  { color: #5f5; }
+  .evt { color: #5df; }
+</style>
+</head>
+<body>
+<h2>🔌 LANCHAT LAN Connection Tester</h2>
+
+<label>Server IP:Port &nbsp;
+  <input id="serverUrl" value="http://localhost:3001" style="width:260px">
+</label><br>
+<label>JWT Token &nbsp;
+  <input id="token" placeholder="Paste your access token here" style="width:400px">
+</label><br>
+
+<button onclick="testRest()">① Test REST (Login)</button>
+<button onclick="connectSocket()">② Connect Socket.io</button>
+<button onclick="sendMsg()">③ Send Test Message</button>
+<button onclick="disconnect()">Disconnect</button>
+
+<div id="log"></div>
+
+<script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+<script>
+let socket = null;
+let globalRoomId = null;
+
+const log = (msg, cls='') => {
+  const div = document.getElementById('log');
+  const ts = new Date().toLocaleTimeString();
+  div.innerHTML += `<span class="${cls}">[${ts}] ${msg}\n</span>`;
+  div.scrollTop = div.scrollHeight;
+};
+
+async function testRest() {
+  const base = document.getElementById('serverUrl').value;
+  log('Testing REST endpoint: POST /auth/login …');
+  try {
+    const r = await fetch(`${base}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'test@lanchat.lan', password: 'testpass' }),
+    });
+    const d = await r.json();
+    if (d.accessToken) {
+      document.getElementById('token').value = d.accessToken;
+      log('✅ Login OK — token stored', 'ok');
+      globalRoomId = null;
+    } else {
+      log(JSON.stringify(d, null, 2), 'err');
+    }
+  } catch (e) {
+    log(`❌ REST Error: ${e.message}`, 'err');
+    log('Tip: Is the server running? Check if IP/port is correct.', 'err');
+  }
+}
+
+function connectSocket() {
+  const base = document.getElementById('serverUrl').value;
+  const token = document.getElementById('token').value;
+  if (!token) { log('⚠️  Paste a JWT token first', 'err'); return; }
+
+  if (socket) socket.disconnect();
+
+  log(`Connecting to ${base}/chat …`);
+  socket = io(`${base}/chat`, { auth: { token } });
+
+  socket.on('connect', () => log(`✅ Socket connected: ${socket.id}`, 'ok'));
+  socket.on('connect_error', e => log(`❌ Socket error: ${e.message}`, 'err'));
+  socket.on('disconnect', r => log(`⚡ Disconnected: ${r}`, 'err'));
+
+  socket.on('user:online',  d => log(`👤 User online: ${JSON.stringify(d)}`, 'evt'));
+  socket.on('user:offline', d => log(`👤 User offline: ${JSON.stringify(d)}`, 'evt'));
+  socket.on('message:new',  d => log(`💬 message:new → ${JSON.stringify(d)}`, 'evt'));
+  socket.on('typing',       d => log(`⌨️  typing → ${JSON.stringify(d)}`, 'evt'));
+  socket.on('signal:incoming', d => log(`📡 signal:incoming → ${d.signal.type} from ${d.fromUsername}`, 'evt'));
+
+  socket.on('room:history', msgs => {
+    log(`📜 room:history received (${msgs.length} messages)`, 'ok');
+    msgs.slice(0, 3).forEach(m => log(`   ${m.sender?.username}: ${m.content}`));
+  });
+}
+
+async function sendMsg() {
+  if (!socket?.connected) { log('⚠️  Not connected — click ② first', 'err'); return; }
+  if (!globalRoomId) {
+    // fetch global room id from REST
+    const base = document.getElementById('serverUrl').value;
+    const token = document.getElementById('token').value;
+    const r = await fetch(`${base}/chat/rooms`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    const rooms = await r.json();
+    const global = rooms.find(rm => rm.name === 'Global');
+    if (!global) { log('❌ Global room not found', 'err'); return; }
+    globalRoomId = global.id;
+    socket.emit('room:join', { roomId: globalRoomId });
+    log(`Joined Global room: ${globalRoomId}`, 'ok');
+  }
+
+  socket.emit('message:send',
+    { content: `Test message @ ${Date.now()}`, roomId: globalRoomId },
+    (ack) => log(`📨 ACK: ${JSON.stringify(ack)}`, 'ok'),
+  );
+}
+
+function disconnect() {
+  if (socket) { socket.disconnect(); socket = null; }
+}
+</script>
+</body>
+</html>
