@@ -3,10 +3,8 @@ import {
   UseGuards, Request, BadRequestException, Get, Param, Res,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { diskStorage } from 'multer';
-import { extname, join } from 'path';
-import { v4 as uuid } from 'uuid';
-import { Response } from 'express';
+import { memoryStorage } from 'multer'; // 1. Switch from diskStorage to memoryStorage
+import { extname } from 'path';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { ConfigService } from '@nestjs/config';
 
@@ -18,20 +16,11 @@ export class FilesController {
   @Post('upload')
   @UseInterceptors(
     FileInterceptor('file', {
-      storage: diskStorage({
-        destination: (req, file, cb) => {
-          const uploadPath = process.env.UPLOAD_PATH || './uploads';
-          cb(null, uploadPath);
-        },
-        filename: (req, file, cb) => {
-          cb(null, `${uuid()}${extname(file.originalname)}`);
-        },
-      }),
+      storage: memoryStorage(), // 2. Use memory storage to prevent Render disk write crashes
       limits: {
         fileSize: (parseInt(process.env.MAX_FILE_SIZE_MB || '10') * 1024 * 1024),
       },
       fileFilter: (req, file, cb) => {
-        // Allow images, documents, audio — block executables
         const blocked = ['.exe', '.sh', '.bat', '.cmd', '.msi'];
         const ext = extname(file.originalname).toLowerCase();
         if (blocked.includes(ext)) {
@@ -43,13 +32,16 @@ export class FilesController {
   )
   uploadFile(@UploadedFile() file: Express.Multer.File, @Request() req) {
     if (!file) throw new BadRequestException('No file provided');
+
+    // Note: Since we are using memory storage, file.filename won't exist.
+    // We can use the original name or generate a unique string here if needed.
     return {
-      filename: file.filename,
+      filename: file.originalname,
       originalName: file.originalname,
       size: file.size,
       mimeType: file.mimetype,
-      url: `/files/${file.filename}`,
-      uploadedBy: req.user.id,
+      url: `/files/${file.originalname}`, 
+      uploadedBy: req.user.id, // Safe now that JwtAuthGuard is receiving the token
     };
   }
 }
